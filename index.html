@@ -199,6 +199,9 @@
         <div class="statBox"><b id="stOnline">0</b>Đang online</div>
         <div class="statBox"><b id="stToday">0</b>Hôm nay</div>
         <div class="statBox"><b id="stTotal">0</b>Tổng lượt</div>
+        <div class="statBox"><b id="stSubmits">0</b>Lần gửi</div>
+        <div class="statBox"><b id="stMin">0</b>Tổng phút dùng</div>
+        <div class="statBox"><b id="stAvg">0</b>Phút / lượt</div>
       </div>
       <div id="onlineList"></div>
       <button type="button" class="btn-save" onclick="adminDangXuat()">Đăng xuất</button>
@@ -210,9 +213,9 @@
 
 <div class="wrap">
   <div class="hero">
-    <div class="badge">Hanoi · Minimart / Tạp hóa</div>
-    <h1>Nhập dữ liệu nghiệm thu nhân sự</h1>
-    <div class="sub">Mỗi lần gửi tạo trang mới cho 1 shop: tên shop, địa chỉ, 6 ngày/trang và 2 ảnh/ngày.</div>
+
+    <h1>NHẬP DỮ LIỆU NGHIỆM THU NHÂN SỰ</h1>
+
   </div>
 
   <div class="card">
@@ -816,6 +819,9 @@ function veThongKe(s){
   document.getElementById('stOnline').textContent = s.online.length;
   document.getElementById('stToday').textContent = s.visitsToday;
   document.getElementById('stTotal').textContent = s.visitsTotal;
+  document.getElementById('stSubmits').textContent = s.submitsTotal || 0;
+  document.getElementById('stMin').textContent = s.usageTotalMin || 0;
+  document.getElementById('stAvg').textContent = s.visitsTotal ? Math.round((s.usageTotalMin || 0) / s.visitsTotal * 10) / 10 : 0;
   const list = document.getElementById('onlineList');
   list.textContent = '';
   s.online.forEach(function(o){
