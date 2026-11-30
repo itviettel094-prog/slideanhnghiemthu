@@ -241,6 +241,57 @@
 </div>
 
 <script>
+// ================================================================
+// SHIM: giả lập google.script.run bằng fetch() tới Apps Script Web App
+// Dùng khi trang này được host ở GitHub Pages (không có sẵn google.script.run)
+// ================================================================
+const WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzZ6t73F1c795sOdMR7vesosDzJqR6EbWMRKsMbl5Xzw87MECShxxcrblrGN98zLyYB/exec';
+
+if (typeof google === 'undefined' || !google.script || !google.script.run) {
+  window.google = window.google || {};
+  google.script = google.script || {};
+  google.script.run = (function(){
+    function makeRunner(successFn, failureFn){
+      const handler = {
+        get: function(target, fnName){
+          if (fnName === 'withSuccessHandler') {
+            return function(fn){ return makeRunner(fn, failureFn); };
+          }
+          if (fnName === 'withFailureHandler') {
+            return function(fn){ return makeRunner(successFn, fn); };
+          }
+          // Bất kỳ tên hàm nào khác -> gọi tới Apps Script qua fetch
+          return function(){
+            const args = Array.prototype.slice.call(arguments);
+            fetch(WEBAPP_URL, {
+              method: 'POST',
+              // text/plain để tránh preflight CORS (Apps Script không trả header CORS cho OPTIONS)
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ fn: fnName, args: args })
+            })
+            .then(function(res){ return res.json(); })
+            .then(function(data){
+              if (data && data.error) {
+                if (failureFn) failureFn({ message: data.error });
+                else console.error('Lỗi Apps Script:', data.error);
+              } else {
+                if (successFn) successFn(data ? data.result : undefined);
+              }
+            })
+            .catch(function(err){
+              if (failureFn) failureFn({ message: (err && err.message) || String(err) });
+              else console.error('Lỗi mạng:', err);
+            });
+            return target; // cho phép chain tiếp nếu cần
+          };
+        }
+      };
+      return new Proxy({}, handler);
+    }
+    return makeRunner(null, null);
+  })();
+}
+
 const DATE_COUNT = 12, GROUP_SIZE = 3;
 const MAX_SIDE = 2400;          // cạnh dài tối đa: đủ nét khi phóng to
 const TARGET_BYTES = 1500000;   // nhẹ nhưng vẫn rất nét
