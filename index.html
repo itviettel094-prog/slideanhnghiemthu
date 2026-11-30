@@ -292,9 +292,9 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
   })();
 }
 
-const DATE_COUNT = 12, GROUP_SIZE = 3;
-const MAX_SIDE = 2400;          // cạnh dài tối đa: đủ nét khi phóng to
-const TARGET_BYTES = 1500000;   // nhẹ nhưng vẫn rất nét
+const DATE_COUNT = 60, GROUP_SIZE = 3;
+const MAX_SIDE = 1600;          // cạnh dài tối đa: đủ nét khi phóng to
+const TARGET_BYTES = 600000;   // nhẹ nhưng vẫn rất nét
 const imageStore = {};
 let shopData = [];
 
@@ -389,6 +389,9 @@ function submitForm(){
     return { dateIndex: p[0], slot: p[1], base64: d.base64, mimeType: d.mimeType, fileName: d.fileName, w: d.w, h: d.h };
   });
 
+  let lastIdx = -1;
+  dates.forEach(function(d, i){ if (d) lastIdx = i; });
+  const trimmedDates = dates.slice(0, lastIdx + 1);
   const btn = document.getElementById('submitBtn');
   btn.disabled = true;
   document.getElementById('dlBtn').hidden = true;
@@ -405,7 +408,7 @@ function submitForm(){
       showStatus(html, true);
     })
     .withFailureHandler(function(err){ btn.disabled = false; showStatus('Lỗi: ' + err.message, false); })
-    .submitShop({ shopName: shopName, address: address, dates: dates, images: images });
+    .submitShop({ shopName: shopName, address: address, dates: trimmedDates, images: images });
 }
 
 function showStatus(html, ok){
