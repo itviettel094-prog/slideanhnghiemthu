@@ -541,7 +541,7 @@ function buildPayload_(){
 
 // ===== TẠO FILE .PPTX NGAY TRONG TRÌNH DUYỆT =====
 const PPT_FONT = 'Times New Roman', PPT_RED = 'E80205', PPT_BG = 'FFFFFF';
-const COVER_URL = '';   // tuỳ chọn: tên ảnh bìa để cạnh index.html, ví dụ 'cover.jpg'
+const COVER_URL = 'cover.jpg';   // tuỳ chọn: tên ảnh bìa để cạnh index.html, ví dụ 'cover.jpg'
 const BG_URL = '';      // tuỳ chọn: tên ảnh nền, ví dụ 'bg.jpg'
 const KEEP_ZOOM = false; // false = bỏ trang phóng to ảnh, file nhẹ gần một nửa
 const PER_SLIDE = 6;
@@ -581,7 +581,7 @@ async function taoPptx_(shops){
   }
   s = pptx.addSlide();
   nen(s);
-  s.addText('Khu vực Hà Nội 2', { x: 0, y: H * 0.38, w: W, h: H * 0.18, align: 'center', valign: 'middle', bold: true, fontSize: 24, color: PPT_RED, fontFace: PPT_FONT });
+  const s2img = await urlToDataUrl_('slide2.jpg'); if (s2img) s.addImage({ data: s2img, x: 0, y: 0, w: W, h: H }); s.addText('Khu vực Hà Nội 2', { x: 0, y: 2.1375, w: W, h: 1.0125, align: 'center', valign: 'top', bold: true, fontSize: 32, color: PPT_RED, fontFace: PPT_FONT });
   let n = 2;
 
   const left = W * 0.045, width = W * 0.91, top = H * 0.225;
