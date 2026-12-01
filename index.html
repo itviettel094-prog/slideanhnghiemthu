@@ -4,8 +4,8 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.min.js"></script>
+<script>function loadScript_(u,t){return new Promise(function(r){var i=0;(function n(){if(t())return r(true);if(i>=u.length)return r(false);var s=document.createElement('script');s.src=u[i++];s.onload=function(){t()?r(true):n()};s.onerror=n;document.head.appendChild(s)})()})}window.jszipReady=loadScript_(['https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js','https://unpkg.com/jszip@3.10.1/dist/jszip.min.js'],function(){return typeof JSZip!=='undefined'});window.pptxReady=loadScript_(['https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js','https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.bundle.js','https://unpkg.com/pptxgenjs@3.12.0/dist/pptxgen.bundle.js'],function(){return typeof PptxGenJS!=='undefined'});</script>
+
 <style>
   :root{
     --red:#d81324;
@@ -299,8 +299,8 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 }
 
 const DATE_COUNT = 24, GROUP_SIZE = 3;
-const MAX_SIDE = 1600;          // cạnh dài tối đa: đủ nét khi phóng to
-const TARGET_BYTES = 600000;   // nhẹ nhưng vẫn rất nét
+const MAX_SIDE = 1200;          // cạnh dài tối đa: đủ nét khi phóng to
+const TARGET_BYTES = 300000;   // nhẹ nhưng vẫn rất nét
 const imageStore = {};
 let shopData = [];
 
@@ -543,7 +543,7 @@ function buildPayload_(){
 const PPT_FONT = 'Times New Roman', PPT_RED = 'E80205', PPT_BG = 'FFFFFF';
 const COVER_URL = '';   // tuỳ chọn: tên ảnh bìa để cạnh index.html, ví dụ 'cover.jpg'
 const BG_URL = '';      // tuỳ chọn: tên ảnh nền, ví dụ 'bg.jpg'
-const KEEP_ZOOM = true; // false = bỏ trang phóng to ảnh, file nhẹ gần một nửa
+const KEEP_ZOOM = false; // false = bỏ trang phóng to ảnh, file nhẹ gần một nửa
 const PER_SLIDE = 6;
 let batchData = [];
 
@@ -560,7 +560,7 @@ function urlToDataUrl_(u){
 }
 
 async function taoPptx_(shops){
-  if (typeof PptxGenJS === 'undefined') throw new Error('Chưa tải được thư viện tạo PowerPoint. Kiểm tra mạng rồi tải lại trang (Ctrl+F5).');
+  await window.pptxReady; if (typeof PptxGenJS === 'undefined') throw new Error('Chưa tải được thư viện tạo PowerPoint. Kiểm tra mạng rồi tải lại trang (Ctrl+F5).');
   await new Promise(function(r){ setTimeout(r, 50); });
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
@@ -999,7 +999,7 @@ async function importPptx(evt){
   const dirty = Object.keys(imageStore).length || document.getElementById('shopName').value.trim();
   if (dirty && !confirm('Form đang có dữ liệu. Nhập file sẽ thay thế toàn bộ. Tiếp tục?')) return;
 
-  showStatus('Đang đọc file, vui lòng đợi...', null);
+  showStatus('Đang đọc file, vui lòng đợi...', null); await window.jszipReady;
   try {
     const zip = await JSZip.loadAsync(file);
     const readText = async function(p){
