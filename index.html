@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pptxgenjs/3.12.0/pptxgen.min.js"></script>
 <style>
   :root{
     --red:#d81324;
@@ -233,9 +234,11 @@
     <div class="grid" id="datesGrid"></div>
   </div>
 
+  <div id="batchBox"></div>
   <div class="actions">
+    <button id="addBtn" onclick="addShop()" style="background:linear-gradient(135deg,#1a7f37,#27ae60);box-shadow:0 6px 16px rgba(26,127,55,.28)">＋ Thêm tạp hóa tiếp theo</button>
     <button id="submitBtn" onclick="submitForm()">Gửi dữ liệu</button>
-    <button id="saveBtn" class="btn-save" onclick="saveToDrive()">Lưu lại</button>
+    
     <button id="dlBtn" class="btn-dl" onclick="openDownload()" hidden>⬇ Tải xuống</button>
     <button id="impBtn" class="btn-save" onclick="document.getElementById('impFile').click()">📂 Nhập từ file .pptx</button>
     <input type="file" id="impFile" accept=".pptx" style="display:none" onchange="importPptx(event)">
@@ -295,7 +298,7 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
   })();
 }
 
-const DATE_COUNT = 60, GROUP_SIZE = 3;
+const DATE_COUNT = 24, GROUP_SIZE = 3;
 const MAX_SIDE = 1600;          // cạnh dài tối đa: đủ nét khi phóng to
 const TARGET_BYTES = 600000;   // nhẹ nhưng vẫn rất nét
 const imageStore = {};
@@ -321,7 +324,7 @@ function slot(d,s){
 function handleFile(evt, d, s){
   const file = evt.target.files[0];
   const key = d + '_' + s;
-  if (!file){ delete imageStore[key]; document.getElementById('prev_'+key).style.display='none'; return; }
+  if (!file){ delete imageStore[key]; document.getElementById('prev_'+key).style.display='none'; document.getElementById('info_'+key).textContent=''; veBatch(); return; }
   const reader = new FileReader();
   reader.onload = function(e){
     const img = new Image();
@@ -345,6 +348,7 @@ function handleFile(evt, d, s){
       const p = document.getElementById('prev_' + key);
       p.src = url; p.style.display = 'block';
       document.getElementById('info_' + key).textContent = w + '×' + h + ' · ' + Math.round(url.length*0.75/1024) + 'KB';
+      veBatch();
     };
     img.src = e.target.result;
   };
@@ -353,7 +357,398 @@ function handleFile(evt, d, s){
 
 function formatDate(iso){ if(!iso) return ''; const p = iso.split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
 
+// ===== GOM NHIỀU TẠP HÓA VÀO 1 FILE =====
+let batchId = null, batchNames = [], batchSizes = [], lastBatchId = '';
+try {
+  batchId = sessionStorage.getItem('bid') || null;
+  batchNames = JSON.parse(sessionStorage.getItem('bnames') || '[]');
+  batchSizes = JSON.parse(sessionStorage.getItem('bsizes') || '[]');
+} catch (e) {}
+
+function escH(s){
+  return String(s).replace(/[&<>"]/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; });
+}
+function luuBatch(){
+  try {
+    if (batchId) sessionStorage.setItem('bid', batchId); else sessionStorage.removeItem('bid');
+    sessionStorage.setItem('bnames', JSON.stringify(batchNames));
+    sessionStorage.setItem('bsizes', JSON.stringify(batchSizes));
+  } catch (e) {}
+}
+function dungLuongAnh_(ds){
+  let t = 0;
+  (ds || []).forEach(function(im){ t += (im.base64 || '').length * 0.75; });
+  return t;
+}
+function capBase_(){
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const pm = window.performance && performance.memory;
+  if (pm && pm.jsHeapSizeLimit) return { mb: Math.min(400, pm.jsHeapSizeLimit / 1048576 * 0.6 / 4), src: 'bộ nhớ trình duyệt' };
+  if (navigator.deviceMemory) return { mb: Math.min(400, navigator.deviceMemory * 1024 * (mobile ? 0.02 : 0.05)), src: 'RAM máy' };
+  return { mb: mobile ? 40 : 150, src: 'mức mặc định' };
+}
+function capGet_(){
+  let ok = 0, fail = 0;
+  try { ok = parseFloat(localStorage.getItem('cap_ok')) || 0; fail = parseFloat(localStorage.getItem('cap_fail')) || 0; } catch (e) {}
+  const b = capBase_();
+  let mb = b.mb, src = b.src;
+  if (fail){
+    if (ok >= fail * 0.8){ mb = ok; src = 'lần tạo file thành công gần nhất'; }
+    else { mb = fail * 0.8; src = 'lần tạo file bị lỗi trước đó'; }
+  } else if (ok > b.mb){ mb = ok; src = 'lần tạo file thành công gần nhất'; }
+  return { mb: Math.max(10, mb), src: src };
+}
+function ghiCapOk_(mb){
+  try {
+    const ok = parseFloat(localStorage.getItem('cap_ok')) || 0, fail = parseFloat(localStorage.getItem('cap_fail')) || 0;
+    localStorage.setItem('cap_ok', String(Math.max(ok, mb)));
+    if (fail && mb >= fail) localStorage.removeItem('cap_fail');
+  } catch (e) {}
+}
+function ghiCapFail_(mb){
+  try {
+    const ok = parseFloat(localStorage.getItem('cap_ok')) || 0, fail = parseFloat(localStorage.getItem('cap_fail')) || 0;
+    localStorage.setItem('cap_fail', String(fail ? Math.min(fail, mb) : mb));
+    if (ok >= mb) localStorage.removeItem('cap_ok');
+  } catch (e) {}
+}
+function resetCap_(){
+  try { ['cap_ok', 'cap_fail', 'cap_try'].forEach(function(k){ localStorage.removeItem(k); }); } catch (e) {}
+  veBatch();
+  return false;
+}
+(function(){
+  try {
+    const t = parseFloat(localStorage.getItem('cap_try'));
+    if (t > 0){
+      localStorage.removeItem('cap_try');
+      ghiCapFail_(t);
+      setTimeout(function(){
+        showStatus('Lần tạo file trước (khoảng ' + t.toFixed(0) + ' MB) bị dừng đột ngột, có thể do hết bộ nhớ. Đã ghi nhận để lần sau cảnh báo sớm hơn. Hãy chia thành nhiều file nhỏ hơn.', false);
+      }, 600);
+    }
+  } catch (e) {}
+})();
+
+function veBatch(){
+  const b = document.getElementById('batchBox');
+  const choDang = dungLuongAnh_(Object.keys(imageStore).map(function(k){ return imageStore[k]; }));
+  if (!batchNames.length && !choDang){ b.innerHTML = ''; return; }
+  const mult = KEEP_ZOOM ? 2 : 1;
+  const cap = capGet_();
+  const daCo = batchSizes.reduce(function(a, x){ return a + (x || 0); }, 0);
+  const mb = (daCo + choDang) * mult / 1048576;
+  const ratio = mb / cap.mb;
+  const mau = ratio < 0.5 ? '#1a7f37' : (ratio < 0.8 ? '#e67e00' : '#c8102e');
+  const khuyen = ratio < 0.5 ? 'Còn thoải mái, có thể thêm tiếp.'
+    : (ratio < 0.8 ? 'Sắp đầy, nên cân nhắc bấm Gửi dữ liệu để xuất file.'
+    : 'Gần chạm giới hạn của máy, nên bấm Gửi dữ liệu để xuất file ngay.');
+  let html = '<div class="card"><div class="card-title">'
+    + (batchNames.length ? 'Đã thêm ' + batchNames.length + ' tạp hóa vào file' : 'Dung lượng file') + '</div>'
+    + '<div style="text-align:center;font-size:16px;font-weight:700;color:' + mau + '">File hiện khoảng ' + mb.toFixed(1) + ' MB / ' + cap.mb.toFixed(0) + ' MB</div>'
+    + '<div style="height:8px;background:#eee;border-radius:6px;margin:8px 0;overflow:hidden">'
+    + '<div style="height:100%;width:' + Math.min(100, ratio * 100) + '%;background:' + mau + '"></div></div>'
+    + '<div class="hint" style="margin-top:0">' + khuyen + '</div>'
+    + '<div class="hint" style="margin-top:4px">Máy bạn chịu được khoảng ' + cap.mb.toFixed(0) + ' MB (theo ' + cap.src + '). '
+    + '<a href="#" onclick="return resetCap_()" style="color:#9a9fab">Đặt lại</a></div>';
+  if (batchNames.length){
+    html += '<div style="max-height:180px;overflow:auto;font-size:13px;line-height:1.8;text-align:center;margin-top:8px">'
+      + batchNames.map(function(n, i){
+          return (i + 1) + '. ' + escH(n) + ' <span style="color:#9a9fab">(~' + ((batchSizes[i] || 0) * mult / 1048576).toFixed(1) + ' MB)</span>';
+        }).join('<br>') + '</div>';
+  }
+  if (choDang) html += '<div class="hint" style="margin-top:8px">Đã tính cả tạp hóa đang nhập trên form (~' + (choDang * mult / 1048576).toFixed(1) + ' MB).</div>';
+  html += '</div>';
+  b.innerHTML = html;
+}
+function veBatchCu2_(){
+  const b = document.getElementById('batchBox');
+  const choDang = dungLuongAnh_(Object.keys(imageStore).map(function(k){ return imageStore[k]; }));
+  if (!batchNames.length && !choDang){ b.innerHTML = ''; return; }
+  const daCo = batchSizes.reduce(function(a, x){ return a + (x || 0); }, 0);
+  const mb = (daCo + choDang) * 2 / 1048576;
+  const mau = mb < 15 ? '#1a7f37' : (mb < 25 ? '#e67e00' : '#c8102e');
+  const khuyen = mb < 15 ? 'Còn thoải mái, có thể thêm tiếp.'
+    : (mb < 25 ? 'Sắp đầy, nên cân nhắc bấm Gửi dữ liệu để xuất file.'
+    : 'Quá nặng, nên bấm Gửi dữ liệu để xuất file ngay, thêm nữa dễ bị lỗi.');
+  let html = '<div class="card"><div class="card-title">'
+    + (batchNames.length ? 'Đã thêm ' + batchNames.length + ' tạp hóa vào file' : 'Dung lượng file') + '</div>'
+    + '<div style="text-align:center;font-size:16px;font-weight:700;color:' + mau + '">File hiện khoảng ' + mb.toFixed(1) + ' MB</div>'
+    + '<div style="height:8px;background:#eee;border-radius:6px;margin:8px 0;overflow:hidden">'
+    + '<div style="height:100%;width:' + Math.min(100, mb / 30 * 100) + '%;background:' + mau + '"></div></div>'
+    + '<div class="hint" style="margin-top:0">' + khuyen + ' (giới hạn an toàn khoảng 30 MB)</div>';
+  if (batchNames.length){
+    html += '<div style="max-height:180px;overflow:auto;font-size:13px;line-height:1.8;text-align:center;margin-top:8px">'
+      + batchNames.map(function(n, i){
+          return (i + 1) + '. ' + escH(n) + ' <span style="color:#9a9fab">(~' + ((batchSizes[i] || 0) * 2 / 1048576).toFixed(1) + ' MB)</span>';
+        }).join('<br>') + '</div>';
+  }
+  if (choDang) html += '<div class="hint" style="margin-top:8px">Đã tính cả tạp hóa đang nhập trên form (~' + (choDang * 2 / 1048576).toFixed(1) + ' MB).</div>';
+  html += '</div>';
+  b.innerHTML = html;
+}
+function veBatchCu_(){
+  const b = document.getElementById('batchBox');
+  if (!batchNames.length){ b.innerHTML = ''; return; }
+  b.innerHTML = '<div class="card"><div class="card-title">Đã thêm ' + batchNames.length + ' tạp hóa vào file</div>'
+    + '<div style="max-height:180px;overflow:auto;font-size:13px;line-height:1.8;text-align:center">'
+    + batchNames.map(function(n, i){ return (i + 1) + '. ' + escH(n); }).join('<br>')
+    + '</div><div class="hint" style="margin-top:8px">Nhập tạp hóa kế tiếp ở form trên rồi bấm ＋ Thêm, hoặc bấm Gửi dữ liệu để kết thúc và tải file.</div></div>';
+}
+function setBusy(b){
+  ['addBtn', 'submitBtn'].forEach(function(id){ document.getElementById(id).disabled = b; });
+}
+function formTrong_(){
+  if (document.getElementById('shopName').value.trim()) return false;
+  if (Object.keys(imageStore).length) return false;
+  for (let i = 0; i < DATE_COUNT; i++) if (document.getElementById('date_' + i).value) return false;
+  return true;
+}
+
+function buildPayload_(){
+  const shopName = document.getElementById('shopName').value.trim();
+  const address = document.getElementById('address').value.trim();
+  if (!shopName || !address) return { error: 'Vui lòng chọn shop (tên và địa chỉ).' };
+
+  const dates = [];
+  for (let i = 0; i < DATE_COUNT; i++) dates.push(formatDate(document.getElementById('date_' + i).value));
+
+  for (let i = 0; i < DATE_COUNT; i++){
+    const hasImg = imageStore[i + '_0'] || imageStore[i + '_1'];
+    const el = document.getElementById('date_' + i);
+    el.style.borderColor = '';
+    if (hasImg && !el.value){
+      el.style.borderColor = '#c8102e';
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus();
+      return { error: 'Ngày ' + (i + 1) + ' đã có ảnh nhưng chưa chọn ngày. Vui lòng chọn ngày rồi thử lại.' };
+    }
+  }
+  if (!dates.some(function(d){ return d; })) return { error: 'Vui lòng chọn ít nhất 1 ngày.' };
+
+  const iso = [];
+  for (let i = 0; i < DATE_COUNT; i++){ const v = document.getElementById('date_' + i).value; if (v) iso.push(v); }
+  iso.sort();
+
+  const images = Object.keys(imageStore).map(function(k){
+    const p = k.split('_').map(Number), d = imageStore[k];
+    return { dateIndex: p[0], slot: p[1], base64: d.base64, mimeType: d.mimeType, fileName: d.fileName, w: d.w, h: d.h };
+  });
+  let lastIdx = -1;
+  dates.forEach(function(d, i){ if (d) lastIdx = i; });
+  return { payload: { shopName: shopName, address: address, dates: dates.slice(0, lastIdx + 1), images: images }, iso: iso };
+}
+
+// ===== TẠO FILE .PPTX NGAY TRONG TRÌNH DUYỆT =====
+const PPT_FONT = 'Times New Roman', PPT_RED = 'E80205', PPT_BG = 'FFFFFF';
+const COVER_URL = '';   // tuỳ chọn: tên ảnh bìa để cạnh index.html, ví dụ 'cover.jpg'
+const BG_URL = '';      // tuỳ chọn: tên ảnh nền, ví dụ 'bg.jpg'
+const KEEP_ZOOM = true; // false = bỏ trang phóng to ảnh, file nhẹ gần một nửa
+const PER_SLIDE = 6;
+let batchData = [];
+
+batchNames = []; batchSizes = []; luuBatch();
+window.addEventListener('beforeunload', function(e){
+  if (batchNames.length){ e.preventDefault(); e.returnValue = ''; }
+});
+
+function urlToDataUrl_(u){
+  if (!u) return Promise.resolve('');
+  return fetch(u).then(function(r){ if (!r.ok) throw 0; return r.blob(); })
+    .then(function(b){ return new Promise(function(res){ const f = new FileReader(); f.onload = function(){ res(f.result); }; f.readAsDataURL(b); }); })
+    .catch(function(){ return ''; });
+}
+
+async function taoPptx_(shops){
+  if (typeof PptxGenJS === 'undefined') throw new Error('Chưa tải được thư viện tạo PowerPoint. Kiểm tra mạng rồi tải lại trang (Ctrl+F5).');
+  await new Promise(function(r){ setTimeout(r, 50); });
+  const pptx = new PptxGenJS();
+  pptx.layout = 'LAYOUT_16x9';
+  const W = 10, H = 5.625;
+  const imgs = await Promise.all([urlToDataUrl_(COVER_URL), urlToDataUrl_(BG_URL)]);
+  const coverImg = imgs[0], bgImg = imgs[1];
+  const nen = function(s){ if (bgImg) s.addImage({ data: bgImg, x: 0, y: 0, w: W, h: H }); else s.background = { color: PPT_BG }; };
+
+  let s = pptx.addSlide();
+  if (coverImg) s.addImage({ data: coverImg, x: 0, y: 0, w: W, h: H });
+  else {
+    s.background = { color: 'FFFFFF' };
+    s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: W, h: H * 0.06, fill: { color: PPT_RED }, line: { color: PPT_RED } });
+    s.addShape(pptx.ShapeType.rect, { x: 0, y: H * 0.94, w: W, h: H * 0.06, fill: { color: PPT_RED }, line: { color: PPT_RED } });
+    s.addText('HANOI', { x: 0, y: H * 0.14, w: W, h: H * 0.12, align: 'center', valign: 'middle', bold: true, fontSize: 27, color: PPT_RED, fontFace: PPT_FONT });
+    s.addText('TIẾP NỐI TINH HOA\nKHÔNG NGỪNG TIẾN BƯỚC', { x: 0, y: H * 0.32, w: W, h: H * 0.36, align: 'center', valign: 'middle', bold: true, fontSize: 30, color: PPT_RED, fontFace: PPT_FONT });
+    s.addText('Nghiệm thu nhân sự - Minimart / Tạp hóa', { x: 0, y: H * 0.76, w: W, h: H * 0.1, align: 'center', valign: 'middle', italic: true, fontSize: 14, color: '000000', fontFace: PPT_FONT });
+  }
+  s = pptx.addSlide();
+  nen(s);
+  s.addText('Khu vực Hà Nội 2', { x: 0, y: H * 0.38, w: W, h: H * 0.18, align: 'center', valign: 'middle', bold: true, fontSize: 24, color: PPT_RED, fontFace: PPT_FONT });
+  let n = 2;
+
+  const left = W * 0.045, width = W * 0.91, top = H * 0.225;
+  const hdr = H * 0.062, imgH = (H - top - H * 0.03 - 2 * hdr) / 2, colW = width / 3, pad = Math.max(4 / 72, W * 0.008);
+  const ln = { color: '000000', width: 0.75 };
+
+  for (let si = 0; si < shops.length; si++){
+    const sh = shops[si];
+    const dates = sh.dates || [];
+    const chunks = Math.max(1, Math.ceil(dates.length / PER_SLIDE));
+    const base = n, zoomBase = base + chunks;
+    const zoomItems = [];
+
+    for (let c = 0; c < chunks; c++){
+      const start = c * PER_SLIDE, slideNo = base + c + 1;
+      const sl = pptx.addSlide();
+      nen(sl);
+      const part = chunks > 1 ? '  (phần ' + (c + 1) + '/' + chunks + ')' : '';
+      sl.addText([
+        { text: sh.shopName, options: { fontSize: 23, bold: true, color: PPT_RED, breakLine: true } },
+        { text: 'Địa chỉ : ' + sh.address + part, options: { fontSize: 13, bold: true, italic: true, color: PPT_RED } }
+      ], { x: left, y: H * 0.03, w: width, h: H * 0.18, align: 'center', valign: 'middle', fontFace: PPT_FONT });
+
+      for (let i = 0; i < PER_SLIDE; i++){
+        const x = left + (i % 3) * colW, hy = top + (i < 3 ? 0 : 1) * (hdr + imgH);
+        sl.addText('Ngày ' + (dates[start + i] || ''), { shape: pptx.ShapeType.rect, x: x, y: hy, w: colW, h: hdr, fill: { color: 'FFFFFF' }, line: ln, align: 'center', valign: 'middle', italic: true, fontSize: 11, color: '000000', fontFace: PPT_FONT });
+        sl.addShape(pptx.ShapeType.rect, { x: x, y: hy + hdr, w: colW, h: imgH, fill: { color: 'FFFFFF' }, line: ln });
+      }
+
+      (sh.images || []).forEach(function(im){
+        if (!(im.dateIndex >= start && im.dateIndex < start + PER_SLIDE) || !im.base64) return;
+        const i = im.dateIndex - start;
+        const x = left + (i % 3) * colW, iy = top + (i < 3 ? 0 : 1) * (hdr + imgH) + hdr;
+        const slotW = (colW - 2 * pad - pad) / 2, innerH = imgH - 2 * pad;
+        const nw = im.w || 1600, nh = im.h || 1200, k = Math.min(slotW / nw, innerH / nh);
+        const w = nw * k, h = nh * k;
+        const slotLeft = x + pad + (im.slot || 0) * (slotW + pad);
+        const data = 'data:' + (im.mimeType || 'image/jpeg') + ';base64,' + im.base64;
+        const opt = { data: data, x: slotLeft + (slotW - w) / 2, y: iy + pad + (innerH - h) / 2, w: w, h: h };
+        if (KEEP_ZOOM){
+          opt.hyperlink = { slide: zoomBase + zoomItems.length + 1, tooltip: 'Phóng to' };
+          zoomItems.push({ data: data, nw: nw, nh: nh, back: slideNo });
+        }
+        sl.addImage(opt);
+      });
+    }
+
+    zoomItems.forEach(function(z){
+      const zs = pptx.addSlide();
+      zs.background = { color: '000000' };
+      const k = Math.min(W / z.nw, H / z.nh), w = z.nw * k, h = z.nh * k;
+      zs.addImage({ data: z.data, x: (W - w) / 2, y: (H - h) / 2, w: w, h: h, hyperlink: { slide: z.back, tooltip: 'Quay lại' } });
+      zs.hidden = true;
+    });
+    n = base + chunks + zoomItems.length;
+  }
+  await pptx.writeFile({ fileName: dlName || 'nghiem-thu.pptx' });
+}
+
+async function guiMot_(payload, last, done){
+  let estMB = 0;
+  try {
+    if (batchNames.length === 0) batchData = [];
+    if (!last){ if (payload.shopName) batchData.push(payload); done({ ok: true }); return; }
+    const shops = payload.shopName ? batchData.concat([payload]) : batchData.slice();
+    estMB = shops.reduce(function(a, s){ return a + dungLuongAnh_(s.images); }, 0) * (KEEP_ZOOM ? 2 : 1) / 1048576;
+    try { localStorage.setItem('cap_try', String(estMB)); } catch (e) {}
+    await taoPptx_(shops);
+    try { localStorage.removeItem('cap_try'); } catch (e) {}
+    ghiCapOk_(estMB);
+    batchData = [];
+    done({ ok: true });
+  } catch (e) {
+    try { localStorage.removeItem('cap_try'); } catch (e2) {}
+    let msg = (e && e.message) || String(e);
+    if (estMB > 0 && !/thư viện/.test(msg)){
+      ghiCapFail_(estMB);
+      msg += ' (file khoảng ' + estMB.toFixed(0) + ' MB có thể quá nặng cho máy này, hãy chia thành nhiều file nhỏ hơn)';
+    }
+    done({ ok: false, error: msg });
+  }
+}
+async function guiMotCu2_(payload, last, done){
+  try {
+    if (batchNames.length === 0) batchData = [];
+    
+    if (!last){ if (payload.shopName) batchData.push(payload); done({ ok: true }); return; }
+    await taoPptx_(payload.shopName ? batchData.concat([payload]) : batchData.slice());
+    batchData = [];
+    done({ ok: true });
+  } catch (e) {
+    done({ ok: false, error: (e && e.message) || String(e) });
+  }
+}
+
+function guiMotCu_(payload, last, done){
+  if (!batchId) batchId = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  payload.batchId = batchId;
+  payload.first = batchNames.length === 0;
+  payload.last = last;
+  google.script.run
+    .withSuccessHandler(done)
+    .withFailureHandler(function(err){ done({ ok: false, error: err.message }); })
+    .submitShop(payload);
+}
+
+function addShop(){
+  const r = buildPayload_();
+  if (r.error){ showStatus(r.error, false); return; }
+  const ten = r.payload.shopName;
+  setBusy(true);
+  showStatus('Đang thêm "' + escH(ten) + '" vào file, vui lòng đợi (ảnh càng nhiều càng lâu)...', null);
+  guiMot_(r.payload, false, function(res){
+    setBusy(false);
+    if (!res.ok){ showStatus('Lỗi: ' + res.error, false); return; }
+    batchNames.push(ten);
+    batchSizes.push(dungLuongAnh_(r.payload.images));
+    luuBatch();
+    veBatch();
+    resetForm();
+    veBatch();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showStatus('Đã thêm "' + escH(ten) + '". File đang có ' + batchNames.length + ' tạp hóa. Hãy nhập tạp hóa tiếp theo.', true);
+  });
+}
+
 function submitForm(){
+  let payload, iso = [];
+  if (!formTrong_()){
+    const r = buildPayload_();
+    if (r.error){ showStatus(r.error, false); return; }
+    payload = r.payload; iso = r.iso;
+  } else if (batchNames.length){
+    payload = { shopName: '', address: '', dates: [], images: [] };
+  } else {
+    showStatus('Vui lòng chọn shop (tên và địa chỉ).', false); return;
+  }
+
+  const tong = batchNames.length + (payload.shopName ? 1 : 0);
+  if (tong > 1){
+    const t = new Date(), p2 = function(n){ return ('0' + n).slice(-2); };
+    dlName = 'Nghiệm thu ' + tong + ' tạp hóa - ' + p2(t.getDate()) + '-' + p2(t.getMonth() + 1) + '-' + t.getFullYear() + '.pptx';
+  } else {
+    const safeShop = (payload.shopName || batchNames[0] || 'nghiem-thu').replace(/[\\\/:*?"<>|]/g, '_');
+    const dFrom = iso.length ? formatDate(iso[0]).replace(/\//g, '-') : '';
+    const dTo = iso.length ? formatDate(iso[iso.length - 1]).replace(/\//g, '-') : '';
+    dlName = safeShop + (dFrom ? ' - ' + (dFrom === dTo ? dFrom : dFrom + ' đến ' + dTo) : '') + '.pptx';
+  }
+
+  setBusy(true);
+  document.getElementById('dlBtn').hidden = true;
+  downloadUrl = ''; fileId = '';
+  showStatus('Đang xử lý, vui lòng đợi (ảnh càng nhiều càng lâu)...', null);
+
+  guiMot_(payload, true, function(res){
+    setBusy(false);
+    if (!res.ok){ showStatus('Lỗi: ' + res.error, false); return; }
+    if (res.downloadUrl){ downloadUrl = res.downloadUrl; fileId = res.fileId; document.getElementById('dlBtn').hidden = false; }
+    lastBatchId = batchId;
+    batchId = null; batchNames = []; batchSizes = [];
+    luuBatch(); veBatch();
+    resetForm(); veBatch(); showStatus('Đã tạo và tải file "' + escH(dlName) + '" gồm ' + tong + ' tạp hóa về máy.', true);
+  });
+}
+veBatch();
+
+function submitFormCu_(){
   const shopName = document.getElementById('shopName').value.trim();
   const address = document.getElementById('address').value.trim();
   if (!shopName || !address){ showStatus('Vui lòng chọn shop (tên và địa chỉ).', false); return; }
@@ -470,11 +865,11 @@ function openDownload(){
       a.click();
       setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 5000);
 
-      google.script.run.deleteExport(id);
+      google.script.run.deleteExport(id, lastBatchId); lastBatchId = '';
       dl.disabled = false; dl.hidden = true;
       downloadUrl = ''; fileId = ''; dlName = '';
       resetForm();
-      showStatus('Đã tải "' + name + '". Form đã làm trống, bạn có thể nhập shop mới.', true);
+      veBatch(); showStatus('Đã tải "' + name + '". Form đã làm trống, bạn có thể nhập shop mới.', true);
     })
     .withFailureHandler(function(err){ dl.disabled = false; showStatus('Lỗi: ' + err.message, false); })
     .getExportBase64(id);
@@ -618,7 +1013,7 @@ async function importPptx(evt){
       return pxResolve('ppt', presRels[n.getAttributeNS(NS_R, 'id')]);
     });
 
-    let shopName = '', address = '', chunk = 0;
+    let shopName = '', address = '', chunk = 0, nhieuShop = false;
     const dates = [], store = {};
 
     for (const sp of slidePaths){
@@ -645,6 +1040,7 @@ async function importPptx(evt){
       if (!title) continue;   // bỏ qua trang bìa, trang khu vực, trang phóng to
       if (headers.length < 6) throw new Error('Không đọc được bố cục 6 ô ngày của trang ' + (chunk + 1) + '.');
 
+      if (shopName && title.shop !== shopName){ nhieuShop = true; break; }
       if (!shopName){ shopName = title.shop; address = title.addr; }
 
       headers.sort(function(a, b){ return a.y - b.y; });
@@ -705,7 +1101,7 @@ async function importPptx(evt){
       const inf = document.getElementById('info_' + k);
       if (inf) inf.textContent = im.w + '×' + im.h + ' · đã nhập';
     });
-    showStatus('Đã nhập "' + shopName + '": ' + Object.keys(store).length + ' ảnh từ ' + chunk + ' trang. Kiểm tra lại rồi bấm Gửi dữ liệu nếu cần chỉnh sửa.', true);
+    veBatch(); showStatus('Đã nhập "' + shopName + '": ' + Object.keys(store).length + ' ảnh từ ' + chunk + ' trang. Kiểm tra lại rồi bấm Gửi dữ liệu nếu cần chỉnh sửa.' + (nhieuShop ? ' Lưu ý: file có nhiều tạp hóa, chỉ nhập tạp hóa đầu tiên.' : ''), true);
   } catch (err) {
     showStatus('Lỗi nhập file: ' + (err && err.message || err), false);
   }
